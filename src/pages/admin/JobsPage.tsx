@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { Plus, MoreVertical, XCircle, Eye, Edit2, TrendingUp, MapPin, Clock, Calendar, Briefcase, DollarSign } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { DEPARTMENTS, JOB_CATEGORIES, LOCATIONS_LIST } from '../../data/mockData';
@@ -19,21 +19,36 @@ export function JobsPage() {
   const [jobTab, setJobTab] = useState('applications');
   const [editForm, setEditForm] = useState<Partial<Job>>({});
 
-  const filtered = useMemo(() => jobs.filter(j => {
-    const ms = !search || j.title.toLowerCase().includes(search.toLowerCase()) || j.companyName.toLowerCase().includes(search.toLowerCase());
-    const mst = !statusFilter || j.status === statusFilter;
-    const mc = !catFilter || j.category === catFilter;
-    return ms && mst && mc;
-  }), [jobs, search, statusFilter, catFilter]);
+  const filtered = useMemo(() => {
+    const searchLower = search.toLowerCase();
+    return jobs.filter(j => {
+      if (searchLower && !j.title.toLowerCase().includes(searchLower) && !j.companyName.toLowerCase().includes(searchLower)) return false;
+      if (statusFilter && j.status !== statusFilter) return false;
+      if (catFilter && j.category !== catFilter) return false;
+      return true;
+    });
+  }, [jobs, search, statusFilter, catFilter]);
 
-  const selectedJob = jobs.find(j => j.id === viewJob);
-  const jobApplications = applications.filter(a => a.jobId === viewJob);
-  const editJobData = jobs.find(j => j.id === editJob);
+  const selectedJob = useMemo(() => jobs.find(j => j.id === viewJob), [jobs, viewJob]);
+  const jobApplications = useMemo(() => viewJob ? applications.filter(a => a.jobId === viewJob) : [], [applications, viewJob]);
+  const editJobData = useMemo(() => jobs.find(j => j.id === editJob), [jobs, editJob]);
 
-  const postJob = () => {
+  const statusStats = useMemo(() => ({
+    active: jobs.filter(j => j.status === 'active').length,
+    paused: jobs.filter(j => j.status === 'paused').length,
+    filled: jobs.filter(j => j.status === 'filled').length,
+    closed: jobs.filter(j => j.status === 'closed').length,
+    urgent: jobs.filter(j => j.priority === 'urgent').length,
+  }), [jobs]);
+
+  const handleSearch = useCallback((v: string) => setSearch(v), []);
+  const handleFilter = useCallback((setter: (v: string) => void) => (v: string) => setter(v), []);
+  const handleClear = useCallback(() => { setSearch(''); setStatusFilter(''); setCatFilter(''); }, []);
+
+  const postJob = useCallback(() => {
     const job: Job = { 
       ...newJob, 
-      id:`j${Date.now()}`, 
+      id:`j${Date.now()}-${Math.random().toString(36).substr(2, 9)}`, 
       companyId:'c1', 
       companyName:'TechCorp India', 
       recruiterId:'r1', 
@@ -56,18 +71,18 @@ export function JobsPage() {
     setJobs(prev => [job, ...prev]);
     setAddOpen(false);
     showToast('Job posted successfully!');
-  };
+  }, [newJob, skills, setJobs, showToast]);
 
-  const updateJobStatus = (jobId: string, newStatus: JobStatus) => {
+  const updateJobStatus = useCallback((jobId: string, newStatus: JobStatus) => {
     setJobs(prev => prev.map(j => j.id === jobId ? { ...j, status: newStatus } : j));
     showToast(`Job ${newStatus === 'paused' ? 'paused' : newStatus === 'closed' ? 'closed' : newStatus === 'active' ? 'resumed' : 'updated'}`);
-  };
+  }, [setJobs, showToast]);
 
-  const saveEditJob = () => {
+  const saveEditJob = useCallback(() => {
     setJobs(prev => prev.map(j => j.id === editJob ? { ...j, ...editForm, updatedAt: new Date().toISOString() } : j));
     setEditJob(null);
     showToast('Job updated successfully!');
-  };
+  }, [editJob, editForm, setJobs, showToast]);
 
   const statusOpts = [{value:'active',label:'Active'},{value:'paused',label:'Paused'},{value:'closed',label:'Closed'},{value:'draft',label:'Draft'},{value:'filled',label:'Filled'}];
   const catOpts = JOB_CATEGORIES.map(c => ({value:c,label:c}));
@@ -75,12 +90,18 @@ export function JobsPage() {
   return (
     <div className="space-y-5">
       <div className="page-header">
-        <div><h1 className="page-title">Job Postings</h1><p className="page-subtitle">{jobs.length} total · {jobs.filter(j=>j.status==='active').length} active</p></div>
+        <div><h1 className="page-title">Job Postings</h1><p className="page-subtitle">{jobs.length.toLocaleString()} total · {statusStats.active} active</p></div>
         <button onClick={() => setAddOpen(true)} className="btn-primary flex items-center gap-2"><Plus size={15}/>Post New Job</button>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        {[{label:'Active',v:jobs.filter(j=>j.status==='active').length,c:'badge-green'},{label:'Paused',v:jobs.filter(j=>j.status==='paused').length,c:'badge-yellow'},{label:'Filled',v:jobs.filter(j=>j.status==='filled').length,c:'badge-blue'},{label:'Closed',v:jobs.filter(j=>j.status==='closed').length,c:'badge-gray'},{label:'Urgent',v:jobs.filter(j=>j.priority==='urgent').length,c:'badge-red'}].map(s => (
+        {[
+          {label:'Active',v:statusStats.active,c:'badge-green'},
+          {label:'Paused',v:statusStats.paused,c:'badge-yellow'},
+          {label:'Filled',v:statusStats.filled,c:'badge-blue'},
+          {label:'Closed',v:statusStats.closed,c:'badge-gray'},
+          {label:'Urgent',v:statusStats.urgent,c:'badge-red'}
+        ].map(s => (
           <div key={s.label} className="card p-3 text-center cursor-pointer hover:border-brand-200" onClick={() => setStatusFilter(s.label.toLowerCase()==='urgent'?'':s.label.toLowerCase())}>
             <p className="font-display font-bold text-2xl text-gray-900">{s.v}</p>
             <span className={s.c + ' mt-1'}>{s.label}</span>
@@ -89,10 +110,10 @@ export function JobsPage() {
       </div>
 
       <div className="card p-4 flex flex-wrap gap-3">
-        <SearchInput value={search} onChange={setSearch} placeholder="Search jobs, companies..." className="flex-1 min-w-48"/>
-        <Select value={statusFilter} onChange={setStatusFilter} options={statusOpts} placeholder="All Status" className="min-w-32"/>
-        <Select value={catFilter} onChange={setCatFilter} options={catOpts} placeholder="All Categories" className="min-w-36"/>
-        {(search||statusFilter||catFilter)&&<button onClick={()=>{setSearch('');setStatusFilter('');setCatFilter('');}} className="btn-ghost btn-sm text-red-500">Clear</button>}
+        <SearchInput value={search} onChange={handleSearch} placeholder="Search jobs, companies..." className="flex-1 min-w-48" debounceMs={300}/>
+        <Select value={statusFilter} onChange={handleFilter(setStatusFilter)} options={statusOpts} placeholder="All Status" className="min-w-32"/>
+        <Select value={catFilter} onChange={handleFilter(setCatFilter)} options={catOpts} placeholder="All Categories" className="min-w-36"/>
+        {(search||statusFilter||catFilter)&&<button onClick={handleClear} className="btn-ghost btn-sm text-red-500">Clear</button>}
       </div>
 
       <div className="table-container">

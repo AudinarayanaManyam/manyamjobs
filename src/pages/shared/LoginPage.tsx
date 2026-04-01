@@ -9,7 +9,7 @@ const DEMO = [
 ];
 
 export default function LoginPage() {
-  const { login, showToast } = useApp();
+  const { login, showToast, setPage } = useApp();
   const [email, setEmail] = useState('admin@ats.com');
   const [password, setPassword] = useState('password');
   const [show, setShow] = useState(false);
@@ -115,6 +115,9 @@ export default function LoginPage() {
 
             {/* Demo accounts */}
             <div className="mt-6 pt-6 border-t border-gray-100">
+              <button onClick={() => setPage('register')} className="w-full py-3 rounded-xl border-2 border-brand-200 hover:border-brand-400 hover:bg-brand-50/50 text-brand-600 font-bold text-sm transition-all mb-4">
+                Create New Account
+              </button>
               <p className="text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-3">Quick Access — Demo Accounts</p>
               <div className="space-y-2">
                 {DEMO.map(acc => (

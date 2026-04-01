@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback, useRef } from 'react';
 import { Download, Upload, Eye, Brain, MapPin, X, Briefcase, GraduationCap, Award, Mail, Phone, Linkedin, Github, Clock } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { SearchInput, Select, StatusBadge, Avatar, ScoreRing, ProgressBar, Modal, EmptyState, Pagination, Tabs } from '../../components/ui';
@@ -14,25 +14,82 @@ export function CandidatesPage() {
   const [viewCandidate, setViewCandidate] = useState<string|null>(null);
   const [candidateTab, setCandidateTab] = useState('profile');
   const PER = 10;
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const filtered = useMemo(() => candidates.filter(c => {
-    const ms = !search || c.name.toLowerCase().includes(search.toLowerCase()) || c.email.toLowerCase().includes(search.toLowerCase()) || c.skills.some(s => s.toLowerCase().includes(search.toLowerCase()));
-    const msk = !skillFilter || c.skills.some(s => s.toLowerCase().includes(skillFilter.toLowerCase()));
-    const me = !expFilter || (expFilter === '0-2' ? c.experience <= 2 : expFilter === '3-5' ? c.experience >= 3 && c.experience <= 5 : expFilter === '6-10' ? c.experience >= 6 && c.experience <= 10 : c.experience > 10);
-    return ms && msk && me;
-  }), [candidates, search, skillFilter, expFilter]);
-       
-  const paginated = filtered.slice((page2-1)*PER, page2*PER);
-  const selectedCandidateData = candidates.find(c => c.id === viewCandidate);
-  const candidateApplications = applications.filter(a => a.candidateId === viewCandidate);
+  const filtered = useMemo(() => {
+    const searchLower = search.toLowerCase();
+    const skillLower = skillFilter.toLowerCase();
+    
+    return candidates.filter(c => {
+      if (searchLower && !c.name.toLowerCase().includes(searchLower) && 
+          !c.email.toLowerCase().includes(searchLower) && 
+          !c.skills.some(s => s.toLowerCase().includes(searchLower))) {
+        return false;
+      }
+      if (skillLower && !c.skills.some(s => s.toLowerCase().includes(skillLower))) {
+        return false;
+      }
+      if (expFilter) {
+        if (expFilter === '0-2' && c.experience > 2) return false;
+        if (expFilter === '3-5' && (c.experience < 3 || c.experience > 5)) return false;
+        if (expFilter === '6-10' && (c.experience < 6 || c.experience > 10)) return false;
+        if (expFilter === '10+' && c.experience <= 10) return false;
+      }
+      return true;
+    });
+  }, [candidates, search, skillFilter, expFilter]);
 
-  const toggleSelect = (id: string) => setSelectedCandidates(p => p.includes(id) ? p.filter(x => x!==id) : [...p,id]);
-  const toggleAll = () => setSelectedCandidates(selectedCandidates.length === paginated.length ? [] : paginated.map(c => c.id));
+  const paginated = useMemo(() => filtered.slice((page2-1)*PER, page2*PER), [filtered, page2]);
+  
+  const selectedCandidateData = useMemo(() => candidates.find(c => c.id === viewCandidate), [candidates, viewCandidate]);
+  
+  const candidateApplications = useMemo(() => 
+    viewCandidate ? applications.filter(a => a.candidateId === viewCandidate) : [], 
+    [applications, viewCandidate]
+  );
+
+  const appCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    applications.forEach(a => {
+      map.set(a.candidateId, (map.get(a.candidateId) || 0) + 1);
+    });
+    return map;
+  }, [applications]);
+
+  const handleSearch = useCallback((v: string) => {
+    setSearch(v);
+    setPage2(1);
+  }, []);
+
+  const handleFilter = useCallback((setter: (v: string) => void) => (v: string) => {
+    setter(v);
+    setPage2(1);
+  }, []);
+
+  const handleClear = useCallback(() => {
+    setSearch('');
+    setSkillFilter('');
+    setExpFilter('');
+    setPage2(1);
+    if (searchInputRef.current) searchInputRef.current.focus();
+  }, []);
+
+  const toggleSelect = useCallback((id: string) => {
+    setSelectedCandidates(p => p.includes(id) ? p.filter(x => x!==id) : [...p,id]);
+  }, []);
+
+  const toggleAll = useCallback(() => {
+    if (selectedCandidates.length === paginated.length) {
+      setSelectedCandidates([]);
+    } else {
+      setSelectedCandidates(paginated.map(c => c.id));
+    }
+  }, [selectedCandidates.length, paginated]);
 
   return (
     <div className="space-y-5">
       <div className="page-header">
-        <div><h1 className="page-title">Candidates</h1><p className="page-subtitle">{candidates.length} total profiles in database</p></div>
+        <div><h1 className="page-title">Candidates</h1><p className="page-subtitle">{candidates.length.toLocaleString()} total profiles in database</p></div>
         <div className="flex gap-2">
           {selectedCandidates.length > 0 && (
             <div className="flex gap-2">
@@ -45,14 +102,44 @@ export function CandidatesPage() {
       </div>
 
       <div className="card p-4 flex flex-wrap gap-3 items-center">
-        <SearchInput value={search} onChange={v => { setSearch(v); setPage2(1); }} placeholder="Search candidates, skills..." className="flex-1 min-w-48"/>
-        <Select value={skillFilter} onChange={v => { setSkillFilter(v); setPage2(1); }} options={['React','Python','Node.js','AWS','Java','Kotlin','Figma','Product Management','DevOps','Machine Learning'].map(s => ({value:s,label:s}))} placeholder="Filter by skill" className="min-w-36"/>
-        <Select value={expFilter} onChange={v => { setExpFilter(v); setPage2(1); }} options={[{value:'0-2',label:'0-2 yrs'},{value:'3-5',label:'3-5 yrs'},{value:'6-10',label:'6-10 yrs'},{value:'10+',label:'10+ yrs'}]} placeholder="Experience" className="min-w-36"/>
-        {(search||skillFilter||expFilter) && <button onClick={() => { setSearch(''); setSkillFilter(''); setExpFilter(''); setPage2(1); }} className="btn-ghost btn-sm text-red-500 flex items-center gap-1"><X size={13}/>Clear</button>}
+        <SearchInput 
+          value={search} 
+          onChange={handleSearch} 
+          placeholder="Search candidates, skills..." 
+          className="flex-1 min-w-48" 
+          debounceMs={300}
+        />
+        <Select 
+          value={skillFilter} 
+          onChange={handleFilter(setSkillFilter)} 
+          options={['React','Python','Node.js','AWS','Java','Kotlin','Figma','Product Management','DevOps','Machine Learning'].map(s => ({value:s,label:s}))} 
+          placeholder="Filter by skill" 
+          className="min-w-36"
+        />
+        <Select 
+          value={expFilter} 
+          onChange={handleFilter(setExpFilter)} 
+          options={[{value:'0-2',label:'0-2 yrs'},{value:'3-5',label:'3-5 yrs'},{value:'6-10',label:'6-10 yrs'},{value:'10+',label:'10+ yrs'}]} 
+          placeholder="Experience" 
+          className="min-w-36"
+        />
+        {(search||skillFilter||expFilter) && (
+          <button onClick={handleClear} className="btn-ghost btn-sm text-red-500 flex items-center gap-1">
+            <X size={13}/>Clear
+          </button>
+        )}
         <div className="flex border border-gray-200 rounded-lg overflow-hidden ml-auto">
-          {(['table','grid'] as const).map(m => <button key={m} onClick={() => setViewMode(m)} className={`px-3 py-1.5 text-xs font-medium ${viewMode===m?'bg-brand-600 text-white':'text-gray-500 hover:bg-gray-50'}`}>{m==='table'?'⊞ Table':'⊟ Grid'}</button>)}
+          {(['table','grid'] as const).map(m => (
+            <button 
+              key={m} 
+              onClick={() => setViewMode(m)} 
+              className={`px-3 py-1.5 text-xs font-medium ${viewMode===m?'bg-brand-600 text-white':'text-gray-500 hover:bg-gray-50'}`}
+            >
+              {m==='table'?'⊞ Table':'⊟ Grid'}
+            </button>
+          ))}
         </div>
-        <span className="text-xs text-gray-400">{filtered.length} results</span>
+        <span className="text-xs text-gray-400">{filtered.length.toLocaleString()} results</span>
       </div>
 
       {filtered.length === 0 ? <EmptyState icon="👤" title="No candidates found" description="Try adjusting your search filters"/> : viewMode === 'table' ? (
@@ -70,7 +157,7 @@ export function CandidatesPage() {
             </tr></thead>
             <tbody>
               {paginated.map(c => {
-                const appCount = applications.filter(a => a.candidateId===c.id).length;
+                const appCount = appCountMap.get(c.id) || 0;
                 return (
                 <tr key={c.id} className="table-row">
                   <td className="table-td"><input type="checkbox" checked={selectedCandidates.includes(c.id)} onChange={() => toggleSelect(c.id)} className="accent-brand-600"/></td>

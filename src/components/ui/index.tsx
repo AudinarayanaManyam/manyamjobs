@@ -1,5 +1,4 @@
-import React from 'react';
-import { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ChevronDown, ChevronUp, Search, X, Check, AlertCircle } from 'lucide-react';
 
 // ── Modal ──────────────────────────────────────────────────────────────────────
@@ -47,15 +46,33 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, message, confir
 }
 
 // ── Search Input ───────────────────────────────────────────────────────────────
-export function SearchInput({ value, onChange, placeholder = 'Search...', className = '' }: {
-  value: string; onChange: (v: string) => void; placeholder?: string; className?: string;
+export function SearchInput({ value, onChange, placeholder = 'Search...', className = '', debounceMs = 0 }: {
+  value: string; onChange: (v: string) => void; placeholder?: string; className?: string; debounceMs?: number;
 }) {
+  const [localValue, setLocalValue] = useState(value);
+  
+  useEffect(() => { setLocalValue(value); }, [value]);
+  
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  
+  const handleChange = (v: string) => {
+    setLocalValue(v);
+    if (debounceMs > 0) {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = setTimeout(() => onChange(v), debounceMs);
+    } else {
+      onChange(v);
+    }
+  };
+  
+  useEffect(() => () => { if (debounceRef.current) clearTimeout(debounceRef.current); }, []);
+  
   return (
     <div className={`relative ${className}`}>
       <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-      <input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
+      <input value={localValue} onChange={e => handleChange(e.target.value)} placeholder={placeholder}
         className="form-input pl-9 pr-9" />
-      {value && <button onClick={() => onChange('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"><X size={14}/></button>}
+      {localValue && <button onClick={() => { setLocalValue(''); onChange(''); }} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"><X size={14}/></button>}
     </div>
   );
 }

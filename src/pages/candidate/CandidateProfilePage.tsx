@@ -1,43 +1,79 @@
-import { useState, useRef, useMemo, useEffect, useCallback } from 'react';
-import {
-  MapPin, Briefcase, Clock, Plus, BookOpen, Award, Link2, Upload,
-  FileText, Download, Eye, Trash2, CheckCircle, Edit2, Save, Target,
-  TrendingUp, AlertCircle, Sparkles, Camera, Image, User, RotateCcw
-} from 'lucide-react';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { MapPin, Briefcase, Clock, Plus, BookOpen, Award, Link2, Upload, FileText, Download, Eye, Trash2, CheckCircle, Edit2, Save } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { LOCATIONS_LIST, ALL_SKILLS, CANDIDATES } from '../../data/mockData';
-import type { WorkHistory, Education, Certification } from '../../types';
-import { Avatar, ScoreRing, Tabs, TagInput, Modal, ProgressBar } from '../../components/ui';
+import { LOCATIONS_LIST, CANDIDATES } from '../../data/mockData';
+import type { Page, WorkHistory, Education, Certification } from '../../types';
 
-interface ProfileSection {
-  key: string;
-  label: string;
-  icon: string;
-  description: string;
-  maxScore: number;
-  condition: () => number;
+const N = {
+  orange: "#f16424",
+  blue: "#4a90d9",
+  green: "#0a8a4e",
+  red: "#c0392b",
+  pageBg: "#f2f2f2",
+  cardBorder: "#e2e2e2",
+  divider: "#ebebeb",
+  textDark: "#333333",
+  textMid: "#666666",
+  textLight: "#999999",
+  textLink: "#1a6abd",
+};
+
+const FONT_CSS = `@import url('https://fonts.googleapis.com/css2?family=Lato:wght@400;700&family=Open+Sans:wght@400;600;700&display=swap');`;
+const GOOGLE_FONTS_URL = 'https://fonts.googleapis.com/css2?family=Lato:wght@400;700&family=Open+Sans:wght@400;600;700&display=swap';
+
+function Button({ variant = "primary", onClick, children, style = {}, disabled = false }) {
+  const base = { border: "none", borderRadius: 2, fontSize: 13, fontWeight: 700, cursor: disabled ? "not-allowed" : "pointer", fontFamily: "'Open Sans',sans-serif", padding: "7px 18px", opacity: disabled ? 0.6 : 1, transition: "background 0.15s", ...style };
+  const variants: Record<string, React.CSSProperties> = {
+    primary: { background: N.orange, color: "#fff" },
+    outline: { background: "#fff", color: N.orange, border: `1px solid ${N.orange}` },
+    blue: { background: N.blue, color: "#fff" },
+    ghost: { background: "#fff", color: N.blue, border: `1px solid ${N.blue}` },
+    secondary: { background: "#f5f5f5", color: N.textDark, border: `1px solid ${N.cardBorder}` },
+  };
+  return <button style={{ ...base, ...variants[variant], ...style }} onClick={disabled ? undefined : onClick}>{children}</button>;
 }
+
+function ModalWrap({ title, onClose, children, width = 560 }) {
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} onClick={onClose}>
+      <div style={{ background: "#fff", borderRadius: 4, width: "100%", maxWidth: width, maxHeight: "90vh", overflowY: "auto", boxShadow: "0 8px 40px rgba(0,0,0,0.2)" }} onClick={e => e.stopPropagation()}>
+        <div style={{ padding: "16px 20px", borderBottom: `1px solid ${N.divider}`, display: "flex", alignItems: "center", justifyContent: "space-between", position: "sticky", top: 0, background: "#fff", zIndex: 1 }}>
+          <h3 style={{ fontSize: 16, fontWeight: 700, color: N.textDark }}>{title}</h3>
+          <button onClick={onClose} style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", color: N.textMid, lineHeight: 1 }}>×</button>
+        </div>
+        <div style={{ padding: "20px" }}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function Toast({ msg, type = "success", onDone }) {
+  const colors: Record<string, string> = { success: "#0a8a4e", error: N.red, info: N.blue };
+  return (
+    <div style={{ position: "fixed", top: 72, right: 20, zIndex: 2000, background: colors[type] || colors.success, color: "#fff", padding: "10px 20px", borderRadius: 4, fontSize: 13, fontWeight: 600, boxShadow: "0 4px 16px rgba(0,0,0,0.2)", display: "flex", alignItems: "center", gap: 10, maxWidth: 360 }}>
+      {type === "success" ? "✓" : type === "error" ? "✕" : "ℹ"} {msg}
+      <button onClick={onDone} style={{ background: "none", border: "none", color: "#fff", cursor: "pointer", marginLeft: "auto", fontSize: 16 }}>×</button>
+    </div>
+  );
+}
+
+const TEMPLATES = [
+  { id: 1, name: 'Modern', color: 'from-blue-500 to-purple-600', icon: '📄' },
+  { id: 2, name: 'Classic', color: 'from-gray-600 to-gray-800', icon: '📋' },
+  { id: 3, name: 'Creative', color: 'from-pink-500 to-rose-600', icon: '🎨' },
+  { id: 4, name: 'Tech', color: 'from-cyan-500 to-blue-600', icon: '💻' },
+];
 
 export function CandidateProfilePage() {
   const { currentUser, showToast } = useApp();
+  const { setPage } = useApp();
   const candidate = CANDIDATES.find(c => c.userId === currentUser?.id) || CANDIDATES[0];
 
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState("overview");
+  const [toast, setToast] = useState<{msg: string; type: string} | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const [avatarModal, setAvatarModal] = useState(false);
-  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
-  const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [avatarUploadProgress, setAvatarUploadProgress] = useState(0);
-  const avatarInputRef = useRef<HTMLInputElement>(null);
-  const [profileImage, setProfileImage] = useState<string | null>(null);
-
-  const [resumeModal, setResumeModal] = useState(false);
-  const [selectedResume, setSelectedResume] = useState<{id: number; name: string; color: string; icon: string} | null>(null);
-  const [resumePreview, setResumePreview] = useState(false);
 
   const [profileData, setProfileData] = useState({
     name: candidate.name,
@@ -46,275 +82,59 @@ export function CandidateProfilePage() {
     noticePeriod: candidate.noticePeriod,
     phone: candidate.phone,
     email: candidate.email,
-    linkedIn: candidate.linkedIn || '',
-    github: candidate.github || '',
     summary: candidate.summary,
-    languages: candidate.languages,
   });
 
-  const [workHistory, setWorkHistory] = useState<WorkHistory[]>(candidate.workHistory);
-  const [education, setEducation] = useState<Education[]>(candidate.education);
-  const [certifications, setCertifications] = useState<Certification[]>(candidate.certifications);
   const [skills, setSkills] = useState<string[]>(candidate.skills);
+  const [newSkill, setNewSkill] = useState("");
 
   const [uploadedResume, setUploadedResume] = useState({
-    name: candidate.resumeName,
-    size: '2.4 MB',
-    uploadedAt: '2024-03-15',
-    type: 'pdf'
+    name: candidate.resumeName || "Aditya_Sharma_Resume.pdf",
+    size: "2.4 MB",
+    uploadedAt: "2024-03-15",
   });
 
   const [experienceModal, setExperienceModal] = useState(false);
-  const [editingExperience, setEditingExperience] = useState<WorkHistory | null>(null);
-  const [experienceForm, setExperienceForm] = useState({
-    title: '', company: '', location: '', from: '', to: '', current: false, description: '', skills: ''
-  });
-
   const [educationModal, setEducationModal] = useState(false);
-  const [editingEducation, setEditingEducation] = useState<Education | null>(null);
-  const [educationForm, setEducationForm] = useState({
-    degree: '', field: '', institution: '', from: '', to: '', grade: '', current: false
-  });
-
   const [certificationModal, setCertificationModal] = useState(false);
-  const [editingCertification, setEditingCertification] = useState<Certification | null>(null);
-  const [certificationForm, setCertificationForm] = useState({
-    name: '', issuer: '', year: '', url: ''
-  });
-
-  const templates = [
-    { id: 1, name: 'Modern', color: 'from-blue-500 to-purple-600', icon: '📄' },
-    { id: 2, name: 'Classic', color: 'from-gray-600 to-gray-800', icon: '📋' },
-    { id: 3, name: 'Creative', color: 'from-pink-500 to-rose-600', icon: '🎨' },
-    { id: 4, name: 'Tech', color: 'from-cyan-500 to-blue-600', icon: '💻' },
-    { id: 5, name: 'Minimal', color: 'from-teal-500 to-emerald-600', icon: '📃' },
-    { id: 6, name: 'Executive', color: 'from-amber-500 to-red-600', icon: '👔' },
-  ];
-
-  const sections: ProfileSection[] = useMemo(() => [
-    {
-      key: 'personal',
-      label: 'Personal Information',
-      icon: '👤',
-      description: 'Basic contact details',
-      maxScore: 15,
-      condition: () => {
-        const fields = [profileData.name, profileData.headline, profileData.location, profileData.phone, profileData.email];
-        const filledCount = fields.filter(Boolean).length;
-        return Math.round((filledCount / fields.length) * 100);
-      }
-    },
-    {
-      key: 'summary',
-      label: 'Professional Summary',
-      icon: '📝',
-      description: `${profileData.summary.length} characters`,
-      maxScore: 15,
-      condition: () => {
-        if (!profileData.summary) return 0;
-        if (profileData.summary.length < 50) return 50;
-        if (profileData.summary.length < 100) return 75;
-        return 100;
-      }
-    },
-    {
-      key: 'experience',
-      label: 'Work Experience',
-      icon: '💼',
-      description: `${workHistory.length} position(s)`,
-      maxScore: 20,
-      condition: () => {
-        if (workHistory.length === 0) return 0;
-        if (workHistory.length === 1) return 60;
-        return 100;
-      }
-    },
-    {
-      key: 'education',
-      label: 'Education',
-      icon: '🎓',
-      description: `${education.length} degree(s)`,
-      maxScore: 15,
-      condition: () => education.length > 0 ? 100 : 0
-    },
-    {
-      key: 'skills',
-      label: 'Skills',
-      icon: '🛠️',
-      description: `${skills.length} skill(s)`,
-      maxScore: 15,
-      condition: () => {
-        if (skills.length === 0) return 0;
-        if (skills.length < 3) return 30;
-        if (skills.length < 5) return 60;
-        if (skills.length < 8) return 80;
-        return 100;
-      }
-    },
-    {
-      key: 'certifications',
-      label: 'Certifications',
-      icon: '🏆',
-      description: `${certifications.length} certification(s)`,
-      maxScore: 10,
-      condition: () => {
-        if (certifications.length === 0) return 0;
-        if (certifications.length === 1) return 60;
-        return 100;
-      }
-    },
-    {
-      key: 'resume',
-      label: 'Resume',
-      icon: '📄',
-      description: uploadedResume.name || 'Not uploaded',
-      maxScore: 10,
-      condition: () => uploadedResume.name ? 100 : 0
-    },
-  ], [profileData, workHistory, education, skills, certifications, uploadedResume]);
 
   const profileCompleteness = useMemo(() => {
-    const totalScore = sections.reduce((sum, section) => {
-      return sum + (section.condition() * section.maxScore / 100);
-    }, 0);
-    return Math.round(totalScore);
-  }, [sections]);
+    let score = 0;
+    if (profileData.name) score += 15;
+    if (profileData.headline) score += 15;
+    if (profileData.summary && profileData.summary.length > 50) score += 20;
+    if (candidate.workHistory.length > 0) score += 20;
+    if (candidate.education.length > 0) score += 15;
+    if (skills.length >= 3) score += 15;
+    return score;
+  }, [profileData, skills]);
 
-  const incompleteSections = useMemo(() => {
-    return sections.filter(s => s.condition() < 100).map(s => ({
-      ...s,
-      currentScore: s.condition()
-    }));
-  }, [sections]);
+  const showToastMsg = (msg: string, type = "success") => {
+    setToast({ msg, type });
+    setTimeout(() => setToast(null), 3500);
+  };
 
-  // Initialize from localStorage - eslint-disable-next-line react-hooks/set-state-in-effect
-  const [initialized, setInitialized] = useState(false);
-  
-  useEffect(() => {
-    const stored = localStorage.getItem('candidateProfile');
-    if (stored && !initialized) {
-      try {
-        const data = JSON.parse(stored);
-        if (data.profileData) setProfileData(data.profileData);
-        if (data.workHistory) setWorkHistory(data.workHistory);
-        if (data.education) setEducation(data.education);
-        if (data.skills) setSkills(data.skills);
-        if (data.certifications) setCertifications(data.certifications);
-        if (data.uploadedResume) setUploadedResume(data.uploadedResume);
-        setInitialized(true);
-      } catch {
-        console.error('Failed to load profile data');
-      }
+  const goToPage = (page: Page) => setPage(page);
+
+  const handleSaveProfile = () => {
+    showToastMsg("Profile updated successfully!");
+    setIsEditing(false);
+  };
+
+  const addSkill = () => {
+    if (newSkill.trim() && !skills.includes(newSkill.trim())) {
+      setSkills([...skills, newSkill.trim()]);
+      setNewSkill("");
+      showToastMsg("Skill added!");
     }
-  }, [initialized]);
-
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => {
-    localStorage.setItem('candidateProfile', JSON.stringify({
-      profileData, workHistory, education, skills, certifications, uploadedResume
-    }));
-  }, [profileData, workHistory, education, skills, certifications, uploadedResume]);
-
-  // Load profile image lazily - eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => {
-    const savedImage = localStorage.getItem('profileImage');
-    if (savedImage) {
-      setProfileImage(savedImage);
-    }
-  }, []);
-
-  const handleAvatarClick = () => {
-    setAvatarModal(true);
-    avatarInputRef.current?.click();
   };
 
-  const handleAvatarFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      showToast('Please select an image file', 'warning');
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('Image size must be less than 5MB', 'warning');
-      return;
-    }
-
-    setAvatarFile(file);
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setAvatarPreview(reader.result as string);
-    };
-    reader.readAsDataURL(file);
+  const removeSkill = (skill: string) => {
+    setSkills(skills.filter(s => s !== skill));
+    showToastMsg("Skill removed", "info");
   };
 
-  const handleAvatarUpload = () => {
-    if (!avatarPreview) return;
-
-    setAvatarUploadProgress(0);
-    const interval = setInterval(() => {
-      setAvatarUploadProgress(prev => {
-        if (prev >= 100) {
-          clearInterval(interval);
-          setProfileImage(avatarPreview);
-          localStorage.setItem('profileImage', avatarPreview);
-          showToast('Profile photo updated!', 'success');
-          setAvatarModal(false);
-          setAvatarPreview(null);
-          setAvatarFile(null);
-          return 100;
-        }
-        return prev + 20;
-      });
-    }, 100);
-  };
-
-  const handleRemoveAvatar = () => {
-    setProfileImage(null);
-    localStorage.removeItem('profileImage');
-    setAvatarModal(false);
-    setAvatarPreview(null);
-    setAvatarFile(null);
-    showToast('Profile photo removed', 'info');
-  };
-
-  const handleAvatarDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(true);
-  };
-
-  const handleAvatarDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-  };
-
-  const handleAvatarDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    const file = e.dataTransfer.files[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      showToast('Please select an image file', 'warning');
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('Image size must be less than 5MB', 'warning');
-      return;
-    }
-
-    setAvatarFile(file);
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setAvatarPreview(reader.result as string);
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const simulateUpload = useCallback((fileName: string) => {
+  const simulateUpload = (fileName: string) => {
     setUploadProgress(0);
     const interval = setInterval(() => {
       setUploadProgress(prev => {
@@ -324,949 +144,477 @@ export function CandidateProfilePage() {
             name: fileName,
             size: `${(Math.random() * 3 + 0.5).toFixed(1)} MB`,
             uploadedAt: new Date().toISOString().split('T')[0],
-            type: 'pdf'
           });
-          showToast('Resume uploaded successfully!', 'success');
+          showToastMsg("Resume uploaded successfully!", "success");
           return 100;
         }
         return prev + 10;
       });
     }, 150);
-  }, [showToast]);
-
-  const handleDragOver = (e: React.DragEvent) => { e.preventDefault(); setIsDragging(true); };
-  const handleDragLeave = (e: React.DragEvent) => { e.preventDefault(); setIsDragging(false); };
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    const files = e.dataTransfer.files;
-    if (files.length > 0) simulateUpload(files[0].name);
   };
+
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files?.[0]) simulateUpload(e.target.files[0].name);
   };
 
-  const openAddExperience = () => {
-    setEditingExperience(null);
-    setExperienceForm({ title: '', company: '', location: '', from: '', to: '', current: false, description: '', skills: '' });
-    setExperienceModal(true);
-  };
+  const CSS = `
+    ${FONT_CSS}
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    .nk-root { font-family: 'Open Sans', sans-serif; background: ${N.pageBg}; color: ${N.textDark}; font-size: 13px; min-height: 100vh; }
+    .nk-nav { background: #fff; border-bottom: 1px solid ${N.cardBorder}; position: sticky; top: 0; z-index: 200; }
+    .nk-nav-inner { max-width: 1200px; margin: 0 auto; display: flex; align-items: center; height: 56px; padding: 0 16px; }
+    .nk-logo { font-family: 'Lato', sans-serif; font-size: 26px; font-weight: 700; color: #4a0e8f; margin-right: 24px; cursor: pointer; flex-shrink: 0; letter-spacing: -0.5px; }
+    .nk-logo span { color: ${N.orange}; }
+    .nk-search-wrap { flex: 1; display: flex; max-width: 520px; margin-right: 20px; border: 1px solid #ccc; border-radius: 2px; overflow: hidden; background: #fff; }
+    .nk-search-input { flex: 1; padding: 8px 12px; border: none; outline: none; font-size: 13px; font-family: 'Open Sans', sans-serif; }
+    .nk-search-btn { background: ${N.orange}; color: #fff; border: none; padding: 0 18px; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; font-family: 'Open Sans', sans-serif; }
+    .nk-nav-links { display: flex; align-items: center; margin-left: auto; }
+    .nk-nav-link { padding: 0 14px; height: 56px; display: flex; align-items: center; font-size: 13px; font-weight: 600; color: ${N.textDark}; cursor: pointer; border-bottom: 3px solid transparent; }
+    .nk-nav-link:hover { border-bottom-color: ${N.orange}; color: ${N.orange}; }
+    .nk-nav-profile { display: flex; align-items: center; gap: 6px; padding: 0 10px; cursor: pointer; height: 56px; position: relative; }
+    .nk-nav-profile:hover .nk-pd { display: block; }
+    .nk-avatar { width: 32px; height: 32px; border-radius: 50%; background: ${N.blue}; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; }
+    .nk-pd { display: none; position: absolute; top: 56px; right: 0; background: #fff; border: 1px solid ${N.cardBorder}; border-radius: 3px; min-width: 200px; box-shadow: 0 4px 12px rgba(0,0,0,.12); z-index: 300; }
+    .nk-dd { padding: 10px 16px; font-size: 13px; color: ${N.textDark}; cursor: pointer; border-bottom: 1px solid ${N.divider}; }
+    .nk-dd:hover { background: #f5f5f5; }
+    .nk-subnav { background: #fff; border-bottom: 1px solid ${N.cardBorder}; }
+    .nk-subnav-inner { max-width: 1200px; margin: 0 auto; display: flex; align-items: center; padding: 0 16px; height: 44px; }
+    .nk-st { padding: 0 14px; height: 44px; display: flex; align-items: center; font-size: 13px; color: ${N.textMid}; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; }
+    .nk-st:hover { color: ${N.blue}; border-bottom-color: ${N.blue}; }
+    .nk-st.active { color: ${N.blue}; border-bottom-color: ${N.blue}; font-weight: 600; }
+    .nk-body { max-width: 1200px; margin: 0 auto; padding: 20px 16px; }
+    .nk-card { background: #fff; border: 1px solid ${N.cardBorder}; border-radius: 4px; }
+    .nk-ch { padding: 12px 20px; border-bottom: 1px solid ${N.divider}; display: flex; align-items: center; justify-content: space-between; }
+    .nk-ch h2 { font-size: 16px; font-weight: 700; color: ${N.textDark}; }
+    .nk-tab-bar { display: flex; gap: 0; border-bottom: 1px solid ${N.divider}; background: #fff; }
+    .nk-tab { padding: 12px 20px; font-size: 13px; font-weight: 600; color: ${N.textMid}; cursor: pointer; border-bottom: 2px solid transparent; }
+    .nk-tab:hover { color: ${N.blue}; }
+    .nk-tab.active { color: ${N.blue}; border-bottom-color: ${N.blue}; }
+    .nk-tag { display: inline-flex; align-items: center; background: #e8f0fb; color: #1a6abd; border: 1px solid #c7ddf5; border-radius: 2px; padding: 2px 8px; font-size: 11px; margin: 2px 3px 2px 0; }
+  `;
 
-  const openEditExperience = (exp: WorkHistory) => {
-    setEditingExperience(exp);
-    setExperienceForm({
-      title: exp.title, company: exp.company, location: exp.location,
-      from: exp.from, to: exp.to, current: exp.current,
-      description: exp.description, skills: exp.skills.join(', ')
-    });
-    setExperienceModal(true);
-  };
+  const subNavTabs = [
+    { id: "home", label: "My Naukri" },
+    { id: "jobs", label: "Jobs For You" },
+    { id: "applied", label: "Applied Jobs" },
+    { id: "saved", label: "Saved Jobs" },
+    { id: "alerts", label: "Job Alerts" },
+  ];
 
-  const handleSaveExperience = () => {
-    if (!experienceForm.title || !experienceForm.company || !experienceForm.from) {
-      showToast('Please fill in required fields', 'warning');
-      return;
+  useEffect(() => {
+    if (!document.getElementById("nk-gfonts")) {
+      const link = document.createElement("link");
+      link.id = "nk-gfonts";
+      link.rel = "stylesheet";
+      link.href = GOOGLE_FONTS_URL;
+      document.head.appendChild(link);
     }
-    const newExp: WorkHistory = {
-      id: editingExperience?.id || `exp-${Date.now()}`,
-      title: experienceForm.title,
-      company: experienceForm.company,
-      location: experienceForm.location,
-      from: experienceForm.from,
-      to: experienceForm.to,
-      current: experienceForm.current,
-      description: experienceForm.description,
-      skills: experienceForm.skills.split(',').map(s => s.trim()).filter(Boolean)
+    let styleEl = document.getElementById("nk-styles");
+    if (!styleEl) {
+      styleEl = document.createElement("style");
+      styleEl.id = "nk-styles";
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = CSS;
+    return () => {
+      const el = document.getElementById("nk-styles");
+      if (el) el.remove();
     };
-    if (editingExperience) {
-      setWorkHistory(prev => prev.map(e => e.id === editingExperience.id ? newExp : e));
-      showToast('Experience updated!', 'success');
-    } else {
-      setWorkHistory(prev => [newExp, ...prev]);
-      showToast('Experience added!', 'success');
-    }
-    setExperienceModal(false);
-  };
-
-  const openAddEducation = () => {
-    setEditingEducation(null);
-    setEducationForm({ degree: '', field: '', institution: '', from: '', to: '', grade: '', current: false });
-    setEducationModal(true);
-  };
-
-  const openEditEducation = (edu: Education) => {
-    setEditingEducation(edu);
-    setEducationForm({
-      degree: edu.degree, field: edu.field, institution: edu.institution,
-      from: edu.from, to: edu.to, grade: edu.grade, current: edu.current
-    });
-    setEducationModal(true);
-  };
-
-  const handleSaveEducation = () => {
-    if (!educationForm.degree || !educationForm.institution || !educationForm.from) {
-      showToast('Please fill in required fields', 'warning');
-      return;
-    }
-    const newEdu: Education = {
-      id: editingEducation?.id || `edu-${Date.now()}`,
-      degree: educationForm.degree,
-      field: educationForm.field,
-      institution: educationForm.institution,
-      from: educationForm.from,
-      to: educationForm.to,
-      grade: educationForm.grade,
-      current: educationForm.current
-    };
-    if (editingEducation) {
-      setEducation(prev => prev.map(e => e.id === editingEducation.id ? newEdu : e));
-      showToast('Education updated!', 'success');
-    } else {
-      setEducation(prev => [newEdu, ...prev]);
-      showToast('Education added!', 'success');
-    }
-    setEducationModal(false);
-  };
-
-  const openAddCertification = () => {
-    setEditingCertification(null);
-    setCertificationForm({ name: '', issuer: '', year: '', url: '' });
-    setCertificationModal(true);
-  };
-
-  const openEditCertification = (cert: Certification) => {
-    setEditingCertification(cert);
-    setCertificationForm({ name: cert.name, issuer: cert.issuer, year: cert.year, url: cert.url || '' });
-    setCertificationModal(true);
-  };
-
-  const handleSaveCertification = () => {
-    if (!certificationForm.name || !certificationForm.issuer || !certificationForm.year) {
-      showToast('Please fill in required fields', 'warning');
-      return;
-    }
-    const newCert: Certification = {
-      id: editingCertification?.id || `cert-${Date.now()}`,
-      name: certificationForm.name,
-      issuer: certificationForm.issuer,
-      year: certificationForm.year,
-      url: certificationForm.url || undefined
-    };
-    if (editingCertification) {
-      setCertifications(prev => prev.map(c => c.id === editingCertification.id ? newCert : c));
-      showToast('Certification updated!', 'success');
-    } else {
-      setCertifications(prev => [...prev, newCert]);
-      showToast('Certification added!', 'success');
-    }
-    setCertificationModal(false);
-  };
-
-  const getScoreColor = (score: number) => {
-    if (score >= 80) return 'bg-emerald-500';
-    if (score >= 50) return 'bg-amber-500';
-    return 'bg-red-500';
-  };
-
-  const getScoreLabel = (score: number) => {
-    if (score >= 80) return { text: 'text-emerald-600', label: 'Complete' };
-    if (score >= 50) return { text: 'text-amber-600', label: 'In Progress' };
-    return { text: 'text-red-500', label: 'Incomplete' };
-  };
+  }, [CSS]);
 
   return (
-    <div className="space-y-5">
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">My Profile</h1>
-          <p className="page-subtitle">Complete your profile to increase visibility</p>
-        </div>
-        <div className="flex items-center gap-3">
-          {isEditing && (
-            <button onClick={() => { showToast('Profile saved!', 'success'); setIsEditing(false); }} className="btn-primary flex items-center gap-2">
-              <Save size={15}/> Save Changes
-            </button>
-          )}
-          <button
-            onClick={() => setIsEditing(!isEditing)}
-            className={isEditing ? 'btn-secondary' : 'btn-primary'}
-          >
-            {isEditing ? 'Cancel' : 'Edit Profile'}
-          </button>
-        </div>
-      </div>
+    <div className="nk-root">
+      {toast && <Toast msg={toast.msg} type={toast.type} onDone={() => setToast(null)} />}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 space-y-5">
-          <div className="card p-6">
-            <div className="flex items-start gap-5 flex-wrap">
-              <div className="relative group">
-                {profileImage ? (
-                  <div 
-                    className="relative cursor-pointer" 
-                    onClick={handleAvatarClick}
-                  >
-                    <img 
-                      src={profileImage} 
-                      alt={profileData.name}
-                      className="w-20 h-20 rounded-full object-cover border-4 border-white shadow-lg"
-                    />
-                    <div className="absolute inset-0 bg-black/50 rounded-full opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                      <Camera size={24} className="text-white"/>
-                    </div>
-                    <div className="absolute -bottom-1 -right-1 w-8 h-8 bg-brand-600 rounded-full flex items-center justify-center text-white shadow-md">
-                      <Camera size={14}/>
-                    </div>
-                  </div>
-                ) : (
-                  <div 
-                    className="relative cursor-pointer group"
-                    onClick={handleAvatarClick}
-                  >
-                    <Avatar name={profileData.name} size="xl"/>
-                    <div className="absolute inset-0 bg-black/30 rounded-full opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center rounded-full">
-                      <Camera size={24} className="text-white"/>
-                    </div>
-                    <div className="absolute -bottom-1 -right-1 w-8 h-8 bg-brand-600 rounded-full flex items-center justify-center text-white shadow-md">
-                      <Camera size={14}/>
-                    </div>
-                  </div>
-                )}
-              </div>
-              <div className="flex-1 min-w-0">
-                {isEditing ? (
-                  <div className="space-y-4">
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="form-label text-xs">Full Name *</label>
-                        <input value={profileData.name} onChange={e => setProfileData(p => ({...p, name: e.target.value}))} className="form-input"/>
-                      </div>
-                      <div>
-                        <label className="form-label text-xs">Headline *</label>
-                        <input value={profileData.headline} onChange={e => setProfileData(p => ({...p, headline: e.target.value}))} className="form-input" placeholder="e.g. Senior Developer"/>
-                      </div>
-                      <div>
-                        <label className="form-label text-xs">Location *</label>
-                        <select value={profileData.location} onChange={e => setProfileData(p => ({...p, location: e.target.value}))} className="form-select">
-                          {LOCATIONS_LIST.map(l => <option key={l}>{l}</option>)}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="form-label text-xs">Notice Period *</label>
-                        <select value={profileData.noticePeriod} onChange={e => setProfileData(p => ({...p, noticePeriod: e.target.value}))} className="form-select">
-                          <option>Immediate</option>
-                          <option>15 days</option>
-                          <option>30 days</option>
-                          <option>60 days</option>
-                          <option>90 days</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="form-label text-xs">Phone *</label>
-                        <input value={profileData.phone} onChange={e => setProfileData(p => ({...p, phone: e.target.value}))} className="form-input"/>
-                      </div>
-                      <div>
-                        <label className="form-label text-xs">Email *</label>
-                        <input value={profileData.email} onChange={e => setProfileData(p => ({...p, email: e.target.value}))} className="form-input"/>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="form-label text-xs">LinkedIn</label>
-                        <input value={profileData.linkedIn} onChange={e => setProfileData(p => ({...p, linkedIn: e.target.value}))} className="form-input" placeholder="linkedin.com/in/..."/>
-                      </div>
-                      <div>
-                        <label className="form-label text-xs">GitHub</label>
-                        <input value={profileData.github} onChange={e => setProfileData(p => ({...p, github: e.target.value}))} className="form-input" placeholder="github.com/..."/>
-                      </div>
-                    </div>
-                    <div>
-                      <label className="form-label text-xs">Professional Summary</label>
-                      <textarea value={profileData.summary} onChange={e => setProfileData(p => ({...p, summary: e.target.value}))} className="form-input resize-none" rows={3} placeholder="Describe your professional background..."/>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <h2 className="font-display font-bold text-2xl text-gray-900">{profileData.name}</h2>
-                    <p className="text-brand-600 text-base font-semibold mt-0.5">{profileData.headline}</p>
-                    <div className="flex flex-wrap gap-4 text-sm text-gray-500 mt-2">
-                      <span className="flex items-center gap-1.5"><MapPin size={13}/>{profileData.location}</span>
-                      <span className="flex items-center gap-1.5"><Briefcase size={13}/>{workHistory.length} experiences</span>
-                      <span className="flex items-center gap-1.5"><Clock size={13}/>{profileData.noticePeriod}</span>
-                    </div>
-                    <div className="flex flex-wrap gap-2 mt-3">
-                      <span className="badge badge-green">₹{candidate.currentCTC}L Current</span>
-                      <span className="badge badge-brand">₹{candidate.expectedCTC}L Expected</span>
-                      <span className={`badge ${candidate.isAvailable ? 'badge-green' : 'badge-yellow'}`}>
-                        {candidate.isAvailable ? 'Available' : 'Not Available'}
-                      </span>
-                    </div>
-                  </>
-                )}
-              </div>
-              <div className="text-center flex-shrink-0">
-                <ScoreRing score={profileCompleteness} size={70} label="Score"/>
-              </div>
-            </div>
+      <nav className="nk-nav">
+        <div className="nk-nav-inner">
+          <div className="nk-logo" onClick={() => goToPage("candidate-dashboard")}>naukri<span>.</span>com</div>
+          <div className="nk-search-wrap">
+            <input className="nk-search-input" placeholder="Enter skills / designations / companies" />
+            <select style={{ border: "none", borderLeft: "1px solid #ccc", padding: "0 8px", fontSize: 12, background: "#fff", outline: "none", color: "#333" }}>
+              <option>All India</option>
+              {LOCATIONS_LIST.slice(0, 5).map(l => <option key={l}>{l}</option>)}
+            </select>
+            <button className="nk-search-btn" onClick={() => showToastMsg("Search feature coming soon!", "info")}>Search</button>
           </div>
-{/* 
-          <div className="card p-5">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold text-gray-900 flex items-center gap-2">
-                <Target size={18}/>Profile Completeness
-              </h3>
-              <span className={`text-sm font-bold ${profileCompleteness === 100 ? 'text-emerald-600' : 'text-brand-600'}`}>
-                {profileCompleteness}%
-              </span>
-            </div>
-            <div className="space-y-4">
-              {sections.map(section => {
-                const score = section.condition();
-                const status = getScoreLabel(score);
-                return (
-                  <div key={section.key} className="flex items-center gap-4">
-                    <div className="w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center text-lg flex-shrink-0">
-                      {section.icon}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="font-semibold text-sm text-gray-900">{section.label}</span>
-                        <span className={`text-xs font-medium ${status.text}`}>{status.label}</span>
-                      </div>
-                      <ProgressBar value={score} color={getScoreColor(score)}/>
-                      <p className="text-xs text-gray-500 mt-1">{section.description}</p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            {profileCompleteness < 100 && (
-              <div className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-xl">
-                <div className="flex items-start gap-2">
-                  <AlertCircle size={16} className="text-blue-600 flex-shrink-0 mt-0.5"/>
-                  <p className="text-sm text-blue-700">
-                    Complete all sections to maximize your profile visibility to recruiters!
-                  </p>
-                </div>
-              </div>
-            )}
-          </div> */}
-        </div>
-
-        <div className="space-y-5">
-          <div className="card p-5 bg-gradient-to-br from-brand-600 to-brand-700 text-white">
-            <div className="text-center">
-              <p className="text-brand-200 text-sm mb-2">Profile Score</p>
-              <p className="font-display font-bold text-5xl">{profileCompleteness}%</p>
-              {profileCompleteness === 100 ? (
-                <div className="mt-3 flex items-center justify-center gap-2 text-emerald-200">
-                  <CheckCircle size={18}/>Profile Complete!
-                </div>
-              ) : (
-                <p className="text-brand-200 text-xs mt-2">{100 - profileCompleteness}% remaining</p>
-              )}
-            </div>
-            <div className="mt-4">
-              <div className="h-2 bg-white/20 rounded-full overflow-hidden">
-                <div className="h-full bg-white rounded-full transition-all" style={{ width: `${profileCompleteness}%` }}/>
-              </div>
-            </div>
-          </div>
-
-          {/* {incompleteSections.length > 0 && (
-            <div className="card p-5">
-              <h3 className="font-bold text-gray-900 mb-3 flex items-center gap-2">
-                <TrendingUp size={18}/>Complete Your Profile
-              </h3>
-              <div className="space-y-2">
-                {incompleteSections.slice(0, 4).map(section => (
-                  <button
-                    key={section.key}
-                    onClick={() => {
-                      if (section.key === 'experience') openAddExperience();
-                      else if (section.key === 'education') openAddEducation();
-                      else if (section.key === 'certifications') openAddCertification();
-                      else if (section.key === 'resume') setActiveTab('resume');
-                      else setIsEditing(true);
-                    }}
-                    className="w-full text-left p-3 rounded-lg border border-gray-200 hover:border-brand-300 hover:bg-brand-50 transition-all"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 bg-gray-100 rounded-lg flex items-center justify-center text-lg">
-                        {section.icon}
-                      </div>
-                      <div className="flex-1">
-                        <p className="font-medium text-sm text-gray-900">{section.label}</p>
-                        <p className="text-xs text-gray-500">+{section.maxScore}% to score</p>
-                      </div>
-                      <Sparkles size={16} className="text-brand-500"/>
-                    </div>
-                  </button>
+          <div className="nk-nav-links">
+            {["Jobs", "Companies", "Services", "Courses"].map(l => (
+              <div key={l} className="nk-nav-link" onClick={() => showToastMsg(`${l} section coming soon!`, "info")}>{l}</div>
+            ))}
+            <div className="nk-nav-profile">
+              <div className="nk-avatar">AK</div>
+              <span style={{ fontSize: 13, fontWeight: 600, color: N.textDark }}>Aditya ▾</span>
+              <div className="nk-pd">
+                {[
+                  { label: "My Naukri", action: () => goToPage("candidate-dashboard") },
+                  { label: "Applied Jobs", action: () => goToPage("candidate-applications") },
+                  { label: "Saved Jobs", action: () => goToPage("candidate-jobs") },
+                  { label: "Job Alerts", action: () => goToPage("candidate-alerts") },
+                  { label: "My Profile", action: () => goToPage("candidate-profile") },
+                  { label: "Sign Out", action: () => showToastMsg("Signed out successfully", "info"), red: true },
+                ].map((item, i) => (
+                  <div key={i} className="nk-dd" onClick={item.action} style={{ color: item.red ? N.red : N.textDark }}>{item.label}</div>
                 ))}
               </div>
             </div>
-          )} */}
+          </div>
+        </div>
+      </nav>
+
+      <div className="nk-subnav">
+        <div className="nk-subnav-inner">
+          {subNavTabs.map(t => (
+            <div key={t.id} className={`nk-st${t.id === "home" ? " active" : ""}`} onClick={() => {
+              if (t.id === "home") goToPage("candidate-dashboard");
+              if (t.id === "jobs") goToPage("candidate-jobs");
+              if (t.id === "applied") goToPage("candidate-applications");
+              if (t.id === "saved") goToPage("candidate-jobs");
+              if (t.id === "alerts") goToPage("candidate-alerts");
+            }}>{t.label}</div>
+          ))}
         </div>
       </div>
 
-      <div className="card">
-        <Tabs
-          tabs={[
-            { id: 'overview', label: 'Overview' },
-            { id: 'experience', label: 'Experience' },
-            { id: 'education', label: 'Education' },
-            { id: 'skills', label: 'Skills' },
-            { id: 'certifications', label: 'Certifications' },
-            { id: 'resume', label: 'Resume' }
-          ]}
-          activeTab={activeTab}
-          onChange={setActiveTab}
-        />
-
-        <div className="p-5">
-          {activeTab === 'overview' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-4 bg-gray-50 rounded-xl">
-                  <h4 className="font-semibold text-gray-900 mb-2">Professional Summary</h4>
-                  <p className="text-sm text-gray-600">{profileData.summary || 'Not provided'}</p>
-                </div>
-                <div className="p-4 bg-gray-50 rounded-xl">
-                  <h4 className="font-semibold text-gray-900 mb-2">Contact Information</h4>
-                  <div className="space-y-1 text-sm">
-                    <p><span className="text-gray-500">Email:</span> {profileData.email}</p>
-                    <p><span className="text-gray-500">Phone:</span> {profileData.phone}</p>
-                    <p><span className="text-gray-500">Location:</span> {profileData.location}</p>
-                  </div>
-                </div>
-              </div>
-              <div>
-                <h4 className="font-semibold text-gray-900 mb-3">Skills ({skills.length})</h4>
-                <div className="flex flex-wrap gap-2">
-                  {skills.map(s => (
-                    <span key={s} className="px-3 py-1.5 bg-brand-50 text-brand-700 border border-brand-200 rounded-full text-sm font-medium">
-                      {s}
-                    </span>
-                  ))}
-                  {skills.length === 0 && <span className="text-gray-400 text-sm">No skills added yet</span>}
-                </div>
-              </div>
+      <div className="nk-body">
+        {/* Profile Header */}
+        <div className="nk-card" style={{ padding: 20, marginBottom: 16 }}>
+          <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
+            <div style={{ width: 80, height: 80, borderRadius: "50%", background: N.blue, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26, fontWeight: 700, flexShrink: 0, border: "3px solid #e0e8f5", cursor: "pointer" }}>
+              {profileData.name.split(' ').map(n => n[0]).join('').substring(0, 2)}
             </div>
-          )}
-
-          {activeTab === 'experience' && (
-            <div className="space-y-4">
-              <div className="flex justify-end">
-                <button onClick={openAddExperience} className="btn-primary btn-sm flex items-center gap-1.5">
-                  <Plus size={12}/>Add Experience
-                </button>
-              </div>
-              {workHistory.length === 0 ? (
-                <div className="text-center py-12 bg-gray-50 rounded-xl">
-                  <div className="text-4xl mb-3">💼</div>
-                  <h3 className="font-bold text-gray-900">No work experience</h3>
-                  <p className="text-sm text-gray-500 mt-1 mb-4">Add your work history</p>
-                  <button onClick={openAddExperience} className="btn-primary">Add Experience</button>
+            <div style={{ flex: 1 }}>
+              {isEditing ? (
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                  <div>
+                    <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4, textTransform: "uppercase" }}>Full Name</label>
+                    <input value={profileData.name} onChange={e => setProfileData(p => ({ ...p, name: e.target.value }))} style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }} />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4, textTransform: "uppercase" }}>Headline</label>
+                    <input value={profileData.headline} onChange={e => setProfileData(p => ({ ...p, headline: e.target.value }))} style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }} />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4, textTransform: "uppercase" }}>Location</label>
+                    <select value={profileData.location} onChange={e => setProfileData(p => ({ ...p, location: e.target.value }))} style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }}>
+                      {LOCATIONS_LIST.map(l => <option key={l}>{l}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4, textTransform: "uppercase" }}>Notice Period</label>
+                    <select value={profileData.noticePeriod} onChange={e => setProfileData(p => ({ ...p, noticePeriod: e.target.value }))} style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }}>
+                      <option>Immediate</option><option>15 days</option><option>30 days</option><option>60 days</option>
+                    </select>
+                  </div>
+                  <div style={{ gridColumn: "1 / -1" }}>
+                    <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4, textTransform: "uppercase" }}>Summary</label>
+                    <textarea value={profileData.summary} onChange={e => setProfileData(p => ({ ...p, summary: e.target.value }))} rows={3} style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13, resize: "vertical" }} />
+                  </div>
                 </div>
               ) : (
-                workHistory.map(w => (
-                  <div key={w.id} className="flex gap-4 p-4 border border-gray-200 rounded-xl hover:border-brand-200 transition-colors">
-                    <div className="w-11 h-11 bg-blue-50 border border-blue-100 rounded-xl flex items-center justify-center text-blue-500">
-                      <Briefcase size={18}/>
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <h4 className="font-bold text-gray-900">{w.title}</h4>
-                          <p className="text-brand-600 font-semibold text-sm">{w.company}</p>
-                          <p className="text-xs text-gray-400">{w.from} – {w.current ? 'Present' : w.to} · {w.location}</p>
-                        </div>
-                        <div className="flex gap-2">
-                          <button onClick={() => openEditExperience(w)} className="btn-icon text-gray-400 hover:text-brand-600">
-                            <Edit2 size={14}/>
-                          </button>
-                          <button onClick={() => { setWorkHistory(prev => prev.filter(e => e.id !== w.id)); showToast('Experience removed'); }} className="btn-icon text-gray-400 hover:text-red-600">
-                            <Trash2 size={14}/>
-                          </button>
-                          {w.current && <span className="badge badge-green text-xs">Current</span>}
-                        </div>
-                      </div>
-                      <p className="text-sm text-gray-600 mt-2">{w.description}</p>
-                      {w.skills.length > 0 && (
-                        <div className="flex flex-wrap gap-1 mt-2">
-                          {w.skills.map(s => <span key={s} className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">{s}</span>)}
-                        </div>
-                      )}
-                    </div>
+                <>
+                  <h2 style={{ fontSize: 20, fontWeight: 700, color: N.textDark, marginBottom: 4 }}>{profileData.name}</h2>
+                  <p style={{ fontSize: 13, color: N.textMid, marginBottom: 8 }}>{profileData.headline}</p>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 14, fontSize: 12, color: N.textMid }}>
+                    <span>📍 {profileData.location}</span>
+                    <span>💼 {candidate.workHistory.length} experiences</span>
+                    <span>📧 {profileData.email}</span>
                   </div>
-                ))
+                </>
               )}
             </div>
-          )}
+            <div style={{ textAlign: "center", flexShrink: 0 }}>
+              <svg width="60" height="60" viewBox="0 0 60 60">
+                <circle cx="30" cy="30" r="22" fill="none" stroke="#e0e0e0" strokeWidth="5"/>
+                <circle cx="30" cy="30" r="22" fill="none" stroke={N.blue} strokeWidth="5" strokeDasharray={2 * Math.PI * 22} strokeDashoffset={2 * Math.PI * 22 - (profileCompleteness / 100) * 2 * Math.PI * 22} strokeLinecap="round" style={{ transform: "rotate(-90deg)", transformOrigin: "center" }}/>
+                <text x="30" y="35" textAnchor="middle" fontSize="12" fontWeight="700" fill={N.blue}>{profileCompleteness}%</text>
+              </svg>
+              <div style={{ fontSize: 11, color: N.textMid, marginTop: 2 }}>Profile Score</div>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
+            {isEditing ? (
+              <>
+                <Button variant="primary" onClick={handleSaveProfile}>Save Changes</Button>
+                <Button variant="secondary" onClick={() => setIsEditing(false)}>Cancel</Button>
+              </>
+            ) : (
+              <>
+                <Button variant="primary" onClick={() => setIsEditing(true)}>Edit Profile</Button>
+                <Button variant="outline" onClick={() => goToPage("candidate-resume")}>Update Resume</Button>
+              </>
+            )}
+          </div>
+        </div>
 
-          {activeTab === 'education' && (
-            <div className="space-y-4">
-              <div className="flex justify-end">
-                <button onClick={openAddEducation} className="btn-primary btn-sm flex items-center gap-1.5">
-                  <Plus size={12}/>Add Education
-                </button>
-              </div>
-              {education.length === 0 ? (
-                <div className="text-center py-12 bg-gray-50 rounded-xl">
-                  <div className="text-4xl mb-3">🎓</div>
-                  <h3 className="font-bold text-gray-900">No education added</h3>
-                  <p className="text-sm text-gray-500 mt-1 mb-4">Add your educational background</p>
-                  <button onClick={openAddEducation} className="btn-primary">Add Education</button>
+        {/* Tabs */}
+        <div className="nk-card">
+          <div className="nk-tab-bar">
+            {[{ id: "overview", label: "Overview" }, { id: "experience", label: "Experience" }, { id: "education", label: "Education" }, { id: "skills", label: "Skills" }, { id: "certifications", label: "Certifications" }, { id: "resume", label: "Resume" }].map(tab => (
+              <div key={tab.id} className={`nk-tab${activeTab === tab.id ? " active" : ""}`} onClick={() => setActiveTab(tab.id)}>{tab.label}</div>
+            ))}
+          </div>
+
+          <div style={{ padding: 20 }}>
+            {activeTab === "overview" && (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+                <div style={{ padding: 16, background: "#f9f9f9", borderRadius: 4 }}>
+                  <h4 style={{ fontSize: 14, fontWeight: 700, color: N.textDark, marginBottom: 8 }}>Professional Summary</h4>
+                  <p style={{ fontSize: 13, color: N.textMid, lineHeight: 1.6 }}>{profileData.summary || "Not provided"}</p>
                 </div>
-              ) : (
-                education.map(e => (
-                  <div key={e.id} className="flex gap-4 p-4 border border-gray-200 rounded-xl hover:border-brand-200 transition-colors">
-                    <div className="w-11 h-11 bg-orange-50 border border-orange-100 rounded-xl flex items-center justify-center text-orange-500">
-                      <BookOpen size={18}/>
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <h4 className="font-bold text-gray-900">{e.degree}{e.field && ` in ${e.field}`}</h4>
-                          <p className="text-brand-600 font-semibold text-sm">{e.institution}</p>
-                          <div className="flex gap-3 text-xs text-gray-400 mt-1">
-                            <span>{e.from} – {e.to}</span>
-                            {e.grade && <span className="font-bold text-emerald-600">{e.grade}</span>}
-                          </div>
-                        </div>
-                        <div className="flex gap-2">
-                          <button onClick={() => openEditEducation(e)} className="btn-icon text-gray-400 hover:text-brand-600"><Edit2 size={14}/></button>
-                          <button onClick={() => { setEducation(prev => prev.filter(ed => ed.id !== e.id)); showToast('Education removed'); }} className="btn-icon text-gray-400 hover:text-red-600"><Trash2 size={14}/></button>
-                        </div>
+                <div style={{ padding: 16, background: "#f9f9f9", borderRadius: 4 }}>
+                  <h4 style={{ fontSize: 14, fontWeight: 700, color: N.textDark, marginBottom: 8 }}>Contact Information</h4>
+                  <p style={{ fontSize: 13, color: N.textMid, marginBottom: 4 }}>📧 {profileData.email}</p>
+                  <p style={{ fontSize: 13, color: N.textMid, marginBottom: 4 }}>📱 {profileData.phone}</p>
+                  <p style={{ fontSize: 13, color: N.textMid }}>📍 {profileData.location}</p>
+                </div>
+              </div>
+            )}
+
+            {activeTab === "experience" && (
+              <div>
+                <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 16 }}>
+                  <Button variant="primary" onClick={() => setExperienceModal(true)}>Add Experience</Button>
+                </div>
+                {candidate.workHistory.length === 0 ? (
+                  <div style={{ textAlign: "center", padding: 40 }}>
+                    <div style={{ fontSize: 48, marginBottom: 12 }}>💼</div>
+                    <h3 style={{ fontSize: 16, fontWeight: 700, color: N.textDark, marginBottom: 8 }}>No work experience added</h3>
+                    <p style={{ fontSize: 13, color: N.textMid, marginBottom: 16 }}>Add your work history to make your profile stronger</p>
+                    <Button variant="primary" onClick={() => setExperienceModal(true)}>Add Experience</Button>
+                  </div>
+                ) : (
+                  candidate.workHistory.map((w, i) => (
+                    <div key={i} style={{ display: "flex", gap: 14, padding: "16px 0", borderBottom: i < candidate.workHistory.length - 1 ? "1px solid #ebebeb" : "none" }}>
+                      <div style={{ width: 44, height: 44, background: "#eff6ff", border: "1px solid #dbeafe", borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                        <Briefcase size={20} color={N.blue} />
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <h4 style={{ fontSize: 14, fontWeight: 700, color: N.textDark }}>{w.title}</h4>
+                        <p style={{ fontSize: 13, color: N.blue, fontWeight: 600 }}>{w.company}</p>
+                        <p style={{ fontSize: 12, color: N.textMid, marginTop: 2 }}>{w.from} – {w.current ? "Present" : w.to} · {w.location}</p>
+                        <p style={{ fontSize: 13, color: N.textMid, marginTop: 8, lineHeight: 1.5 }}>{w.description}</p>
                       </div>
                     </div>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
+                  ))
+                )}
+              </div>
+            )}
 
-          {activeTab === 'skills' && (
-            <div className="space-y-4">
+            {activeTab === "education" && (
               <div>
-                <label className="form-label">Your Skills</label>
-                <div className="flex flex-wrap gap-2 mb-4">
-                  {skills.map(s => (
-                    <span key={s} className="flex items-center gap-1.5 text-sm font-semibold bg-brand-50 text-brand-700 border border-brand-200 px-3 py-1.5 rounded-full">
-                      {s}
-                      <button onClick={() => setSkills(p => p.filter(x => x !== s))} className="text-brand-400 hover:text-red-500">×</button>
-                    </span>
-                  ))}
+                <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 16 }}>
+                  <Button variant="primary" onClick={() => setEducationModal(true)}>Add Education</Button>
                 </div>
-                <TagInput tags={[]} onChange={newSkills => setSkills(p => [...new Set([...p, ...newSkills])])} placeholder="Type and press Enter..."/>
-              </div>
-              <div>
-                <p className="form-label">Suggested Skills</p>
-                <div className="flex flex-wrap gap-2">
-                  {ALL_SKILLS.filter(s => !skills.includes(s)).slice(0, 15).map(s => (
-                    <button key={s} onClick={() => setSkills(p => [...p, s])} className="text-xs border border-gray-200 hover:border-brand-400 hover:bg-brand-50 text-gray-500 px-2.5 py-1 rounded-full transition-colors">
-                      + {s}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'certifications' && (
-            <div className="space-y-4">
-              <div className="flex justify-end">
-                <button onClick={openAddCertification} className="btn-primary btn-sm flex items-center gap-1.5">
-                  <Plus size={12}/>Add Certification
-                </button>
-              </div>
-              {certifications.length === 0 ? (
-                <div className="text-center py-12 bg-gray-50 rounded-xl">
-                  <div className="text-4xl mb-3">🏆</div>
-                  <h3 className="font-bold text-gray-900">No certifications</h3>
-                  <p className="text-sm text-gray-500 mt-1 mb-4">Add professional certifications</p>
-                  <button onClick={openAddCertification} className="btn-primary">Add Certification</button>
-                </div>
-              ) : (
-                certifications.map(cert => (
-                  <div key={cert.id} className="flex items-center gap-4 p-4 border border-gray-200 rounded-xl hover:border-brand-200 transition-colors">
-                    <div className="w-11 h-11 bg-amber-50 border border-amber-100 rounded-xl flex items-center justify-center text-amber-500">
-                      <Award size={18}/>
-                    </div>
-                    <div className="flex-1">
-                      <h4 className="font-bold text-gray-900">{cert.name}</h4>
-                      <p className="text-sm text-gray-500">{cert.issuer} · {cert.year}</p>
-                    </div>
-                    <div className="flex gap-2">
-                      {cert.url && <a href={cert.url} target="_blank" rel="noopener noreferrer" className="btn-icon text-gray-400 hover:text-brand-600"><Link2 size={14}/></a>}
-                      <button onClick={() => openEditCertification(cert)} className="btn-icon text-gray-400 hover:text-brand-600"><Edit2 size={14}/></button>
-                      <button onClick={() => { setCertifications(prev => prev.filter(c => c.id !== cert.id)); showToast('Certification removed'); }} className="btn-icon text-gray-400 hover:text-red-600"><Trash2 size={14}/></button>
-                    </div>
+                {candidate.education.length === 0 ? (
+                  <div style={{ textAlign: "center", padding: 40 }}>
+                    <div style={{ fontSize: 48, marginBottom: 12 }}>🎓</div>
+                    <h3 style={{ fontSize: 16, fontWeight: 700, color: N.textDark, marginBottom: 8 }}>No education added</h3>
+                    <Button variant="primary" onClick={() => setEducationModal(true)}>Add Education</Button>
                   </div>
-                ))
-              )}
-            </div>
-          )}
+                ) : (
+                  candidate.education.map((e, i) => (
+                    <div key={i} style={{ display: "flex", gap: 14, padding: "16px 0", borderBottom: i < candidate.education.length - 1 ? "1px solid #ebebeb" : "none" }}>
+                      <div style={{ width: 44, height: 44, background: "#fef3c7", border: "1px solid #fde68a", borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                        <BookOpen size={20} color="#d97706" />
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <h4 style={{ fontSize: 14, fontWeight: 700, color: N.textDark }}>{e.degree}{e.field ? ` in ${e.field}` : ""}</h4>
+                        <p style={{ fontSize: 13, color: N.blue, fontWeight: 600 }}>{e.institution}</p>
+                        <p style={{ fontSize: 12, color: N.textMid, marginTop: 2 }}>{e.from} – {e.to}</p>
+                        {e.grade && <p style={{ fontSize: 12, color: N.green, fontWeight: 600, marginTop: 4 }}>Grade: {e.grade}</p>}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
 
-          {activeTab === 'resume' && (
-            <div className="space-y-6">
-              <div className="bg-gradient-to-r from-brand-50 to-purple-50 border border-brand-200 rounded-xl p-5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-4">
-                    <div className="w-16 h-16 bg-red-100 rounded-xl flex items-center justify-center text-3xl">📄</div>
-                    <div>
-                      <h3 className="font-bold text-gray-900 text-lg">{uploadedResume.name}</h3>
-                      <div className="flex items-center gap-4 mt-2 text-sm text-gray-500">
-                        <span className="flex items-center gap-1"><FileText size={14}/>{uploadedResume.size}</span>
+            {activeTab === "skills" && (
+              <div>
+                <div style={{ marginBottom: 16 }}>
+                  <h4 style={{ fontSize: 14, fontWeight: 700, color: N.textDark, marginBottom: 12 }}>Your Skills</h4>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
+                    {skills.map(s => (
+                      <span key={s} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#e8f0fb", color: "#1a6abd", border: "1px solid #c7ddf5", borderRadius: 2, padding: "4px 10px", fontSize: 12, fontWeight: 600 }}>
+                        {s}
+                        <button onClick={() => removeSkill(s)} style={{ background: "none", border: "none", cursor: "pointer", color: "#1a6abd", fontSize: 16, padding: 0, lineHeight: 1 }}>×</button>
+                      </span>
+                    ))}
+                  </div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <input value={newSkill} onChange={e => setNewSkill(e.target.value)} onKeyDown={e => e.key === "Enter" && addSkill()} placeholder="Type a skill and press Enter..." style={{ flex: 1, padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }} />
+                    <Button variant="primary" onClick={addSkill}>Add</Button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === "certifications" && (
+              <div>
+                <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 16 }}>
+                  <Button variant="primary" onClick={() => setCertificationModal(true)}>Add Certification</Button>
+                </div>
+                {candidate.certifications.length === 0 ? (
+                  <div style={{ textAlign: "center", padding: 40 }}>
+                    <div style={{ fontSize: 48, marginBottom: 12 }}>🏆</div>
+                    <h3 style={{ fontSize: 16, fontWeight: 700, color: N.textDark, marginBottom: 8 }}>No certifications added</h3>
+                    <Button variant="primary" onClick={() => setCertificationModal(true)}>Add Certification</Button>
+                  </div>
+                ) : (
+                  candidate.certifications.map((c, i) => (
+                    <div key={i} style={{ display: "flex", gap: 14, padding: "16px 0", borderBottom: i < candidate.certifications.length - 1 ? "1px solid #ebebeb" : "none" }}>
+                      <div style={{ width: 44, height: 44, background: "#fef3c7", border: "1px solid #fde68a", borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                        <Award size={20} color="#d97706" />
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <h4 style={{ fontSize: 14, fontWeight: 700, color: N.textDark }}>{c.name}</h4>
+                        <p style={{ fontSize: 13, color: N.textMid }}>{c.issuer} · {c.year}</p>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {activeTab === "resume" && (
+              <div>
+                <div style={{ background: "#f0f7ff", border: "1px solid #c7ddf5", borderRadius: 4, padding: 20, marginBottom: 20 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+                    <div style={{ width: 64, height: 64, background: "#fee2e2", borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 32 }}>📄</div>
+                    <div style={{ flex: 1 }}>
+                      <h3 style={{ fontSize: 16, fontWeight: 700, color: N.textDark }}>{uploadedResume.name}</h3>
+                      <div style={{ display: "flex", gap: 16, marginTop: 4, fontSize: 12, color: N.textMid }}>
+                        <span>📎 {uploadedResume.size}</span>
                         <span>PDF</span>
-                        <span>Updated: {new Date(uploadedResume.uploadedAt).toLocaleDateString('en-IN')}</span>
+                        <span>Updated: {new Date(uploadedResume.uploadedAt).toLocaleDateString("en-IN")}</span>
                       </div>
                     </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <button onClick={() => { setSelectedResume(uploadedResume as any); setResumePreview(true); }} className="btn-secondary btn-sm flex items-center gap-1.5"><Eye size={14}/>Preview</button>
-                    <button onClick={() => showToast('Resume downloaded!', 'info')} className="btn-secondary btn-sm flex items-center gap-1.5"><Download size={14}/>Download</button>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <Button variant="secondary" onClick={() => showToastMsg("Preview opening...", "info")} style={{ padding: "6px 12px", fontSize: 12 }}>Preview</Button>
+                      <Button variant="secondary" onClick={() => showToastMsg("Download started...", "info")} style={{ padding: "6px 12px", fontSize: 12 }}>Download</Button>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div>
-                <h3 className="font-bold text-gray-900 mb-4">Upload New Resume</h3>
-                <div
-                  onDragOver={handleDragOver}
-                  onDragLeave={handleDragLeave}
-                  onDrop={handleDrop}
-                  className={`border-2 border-dashed rounded-xl p-8 text-center transition-all ${isDragging ? 'border-brand-500 bg-brand-50' : 'border-gray-300 hover:border-brand-400'}`}
-                >
-                  <input type="file" ref={fileInputRef} onChange={handleFileSelect} accept=".pdf,.doc,.docx" className="hidden"/>
-                  <div className="w-16 h-16 bg-brand-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <Upload size={32} className="text-brand-600"/>
-                  </div>
-                  <p className="text-lg font-semibold text-gray-900 mb-2">Drag & drop your resume</p>
-                  <p className="text-sm text-gray-500 mb-4">or</p>
-                  <button onClick={() => fileInputRef.current?.click()} className="btn-primary">Browse Files</button>
-                  <p className="text-xs text-gray-400 mt-4">PDF, DOC, DOCX (Max 5MB)</p>
+                <div style={{ border: "2px dashed #e2e2e2", borderRadius: 4, padding: 30, textAlign: "center", cursor: "pointer", marginBottom: 16 }} onClick={() => fileInputRef.current?.click()}>
+                  <div style={{ fontSize: 36, marginBottom: 8 }}>📤</div>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: N.textDark, marginBottom: 4 }}>Drop your resume here or click to upload</div>
+                  <div style={{ fontSize: 12, color: N.textMid }}>Supports PDF, DOC, DOCX (Max 2 MB)</div>
+                  <input type="file" ref={fileInputRef} onChange={handleFileSelect} accept=".pdf,.doc,.docx" style={{ display: "none" }} />
                 </div>
 
                 {uploadProgress > 0 && uploadProgress < 100 && (
-                  <div className="mt-4">
-                    <div className="flex items-center justify-between text-sm mb-2">
-                      <span className="text-gray-600">Uploading...</span>
-                      <span className="font-medium text-brand-600">{uploadProgress}%</span>
+                  <div style={{ marginBottom: 16 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 4 }}>
+                      <span style={{ color: N.textMid }}>Uploading...</span>
+                      <span style={{ fontWeight: 600, color: N.blue }}>{uploadProgress}%</span>
                     </div>
-                    <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
-                      <div className="h-full bg-brand-600 rounded-full transition-all" style={{ width: `${uploadProgress}%` }}/>
+                    <div style={{ height: 4, background: "#e0e0e0", borderRadius: 2, overflow: "hidden" }}>
+                      <div style={{ height: "100%", background: N.blue, width: `${uploadProgress}%`, transition: "width 0.2s" }} />
                     </div>
                   </div>
                 )}
               </div>
-
-              <div className="border-t pt-6">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-bold text-gray-900">Resume Builder</h3>
-                  <button onClick={() => setResumeModal(true)} className="btn-secondary btn-sm flex items-center gap-1.5">
-                    <Edit2 size={14}/>Create New Resume
-                  </button>
-                </div>
-                <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
-                  {templates.map(t => (
-                    <button
-                      key={t.id}
-                      onClick={() => { setSelectedResume(t); setResumeModal(true); }}
-                      className="rounded-xl overflow-hidden border-2 border-gray-200 hover:border-brand-400 transition-all hover:shadow-md"
-                    >
-                      <div className={`bg-gradient-to-br ${t.color} h-16 flex items-center justify-center text-2xl text-white`}>
-                        {t.icon}
-                      </div>
-                      <div className="bg-white py-2 text-xs font-medium text-gray-700 text-center">
-                        {t.name}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4">
-                <div className="flex items-start gap-3">
-                  <CheckCircle size={20} className="text-emerald-600 flex-shrink-0 mt-0.5"/>
-                  <div>
-                    <p className="font-bold text-emerald-800">ATS Optimization Tips</p>
-                    <ul className="text-sm text-emerald-700 mt-2 space-y-1">
-                      <li>• Use standard section headings</li>
-                      <li>• Include keywords from job descriptions</li>
-                      <li>• Avoid tables and graphics</li>
-                      <li>• Use clean fonts (Arial, Calibri)</li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
 
+      <div style={{ background: "#1a1a2e", color: "#aaa", padding: "14px 16px", marginTop: 24, fontSize: 12, textAlign: "center" }}>
+        © 2026 Info Edge (India) Ltd. | About Naukri | Help Centre | Privacy Policy | Terms & Conditions
+      </div>
+
       {/* Experience Modal */}
-      <Modal open={experienceModal} onClose={() => setExperienceModal(false)} title={editingExperience ? 'Edit Experience' : 'Add Experience'} size="lg"
-        footer={<div className="flex justify-end gap-3">
-          <button onClick={() => setExperienceModal(false)} className="btn-secondary">Cancel</button>
-          <button onClick={handleSaveExperience} className="btn-primary flex items-center gap-2"><Save size={14}/>Save</button>
-        </div>}>
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div><label className="form-label">Job Title *</label><input value={experienceForm.title} onChange={e => setExperienceForm(p => ({...p, title: e.target.value}))} className="form-input" placeholder="e.g. Senior Developer"/></div>
-            <div><label className="form-label">Company *</label><input value={experienceForm.company} onChange={e => setExperienceForm(p => ({...p, company: e.target.value}))} className="form-input" placeholder="Company name"/></div>
+      {experienceModal && (
+        <ModalWrap title="Add Work Experience" onClose={() => setExperienceModal(false)}>
+          <div style={{ display: "grid", gap: 16 }}>
+            <div>
+              <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4 }}>Job Title *</label>
+              <input placeholder="e.g. Senior Developer" style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }} />
+            </div>
+            <div>
+              <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4 }}>Company *</label>
+              <input placeholder="Company name" style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }} />
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4 }}>Start Date *</label>
+                <input type="month" style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }} />
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4 }}>End Date</label>
+                <input type="month" style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }} />
+              </div>
+            </div>
+            <div>
+              <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4 }}>Description</label>
+              <textarea rows={3} placeholder="Describe your responsibilities..." style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13, resize: "vertical" }} />
+            </div>
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+              <Button variant="secondary" onClick={() => setExperienceModal(false)}>Cancel</Button>
+              <Button variant="primary" onClick={() => { showToastMsg("Experience added!"); setExperienceModal(false); }}>Save</Button>
+            </div>
           </div>
-          <div><label className="form-label">Location</label><input value={experienceForm.location} onChange={e => setExperienceForm(p => ({...p, location: e.target.value}))} className="form-input" placeholder="City, Country"/></div>
-          <div className="grid grid-cols-2 gap-4">
-            <div><label className="form-label">Start Date *</label><input type="month" value={experienceForm.from} onChange={e => setExperienceForm(p => ({...p, from: e.target.value}))} className="form-input"/></div>
-            <div><label className="form-label">End Date</label><input type="month" value={experienceForm.to} onChange={e => setExperienceForm(p => ({...p, to: e.target.value}))} className="form-input" disabled={experienceForm.current}/></div>
-          </div>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={experienceForm.current} onChange={e => setExperienceForm(p => ({...p, current: e.target.checked}))} className="accent-brand-600"/><span className="text-sm">Currently working here</span></label>
-          <div><label className="form-label">Description</label><textarea value={experienceForm.description} onChange={e => setExperienceForm(p => ({...p, description: e.target.value}))} className="form-input resize-none" rows={3} placeholder="Describe your responsibilities..."/></div>
-          <div><label className="form-label">Skills (comma separated)</label><input value={experienceForm.skills} onChange={e => setExperienceForm(p => ({...p, skills: e.target.value}))} className="form-input" placeholder="React, TypeScript, Node.js"/></div>
-        </div>
-      </Modal>
+        </ModalWrap>
+      )}
 
       {/* Education Modal */}
-      <Modal open={educationModal} onClose={() => setEducationModal(false)} title={editingEducation ? 'Edit Education' : 'Add Education'} size="lg"
-        footer={<div className="flex justify-end gap-3">
-          <button onClick={() => setEducationModal(false)} className="btn-secondary">Cancel</button>
-          <button onClick={handleSaveEducation} className="btn-primary flex items-center gap-2"><Save size={14}/>Save</button>
-        </div>}>
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div><label className="form-label">Degree *</label><input value={educationForm.degree} onChange={e => setEducationForm(p => ({...p, degree: e.target.value}))} className="form-input" placeholder="e.g. B.Tech"/></div>
-            <div><label className="form-label">Field of Study</label><input value={educationForm.field} onChange={e => setEducationForm(p => ({...p, field: e.target.value}))} className="form-input" placeholder="e.g. Computer Science"/></div>
+      {educationModal && (
+        <ModalWrap title="Add Education" onClose={() => setEducationModal(false)}>
+          <div style={{ display: "grid", gap: 16 }}>
+            <div>
+              <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4 }}>Degree *</label>
+              <input placeholder="e.g. B.Tech" style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }} />
+            </div>
+            <div>
+              <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4 }}>Institution *</label>
+              <input placeholder="University name" style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }} />
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+              <div>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4 }}>Start Year</label>
+                <input placeholder="2015" style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }} />
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4 }}>End Year</label>
+                <input placeholder="2019" style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }} />
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4 }}>Grade</label>
+                <input placeholder="8.5 CGPA" style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }} />
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+              <Button variant="secondary" onClick={() => setEducationModal(false)}>Cancel</Button>
+              <Button variant="primary" onClick={() => { showToastMsg("Education added!"); setEducationModal(false); }}>Save</Button>
+            </div>
           </div>
-          <div><label className="form-label">Institution *</label><input value={educationForm.institution} onChange={e => setEducationForm(p => ({...p, institution: e.target.value}))} className="form-input" placeholder="University name"/></div>
-          <div className="grid grid-cols-3 gap-4">
-            <div><label className="form-label">Start Year *</label><input value={educationForm.from} onChange={e => setEducationForm(p => ({...p, from: e.target.value}))} className="form-input" placeholder="2015"/></div>
-            <div><label className="form-label">End Year</label><input value={educationForm.to} onChange={e => setEducationForm(p => ({...p, to: e.target.value}))} className="form-input" placeholder="2019" disabled={educationForm.current}/></div>
-            <div><label className="form-label">Grade</label><input value={educationForm.grade} onChange={e => setEducationForm(p => ({...p, grade: e.target.value}))} className="form-input" placeholder="8.5 CGPA"/></div>
-          </div>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={educationForm.current} onChange={e => setEducationForm(p => ({...p, current: e.target.checked}))} className="accent-brand-600"/><span className="text-sm">Currently studying</span></label>
-        </div>
-      </Modal>
+        </ModalWrap>
+      )}
 
       {/* Certification Modal */}
-      <Modal open={certificationModal} onClose={() => setCertificationModal(false)} title={editingCertification ? 'Edit Certification' : 'Add Certification'} size="md"
-        footer={<div className="flex justify-end gap-3">
-          <button onClick={() => setCertificationModal(false)} className="btn-secondary">Cancel</button>
-          <button onClick={handleSaveCertification} className="btn-primary flex items-center gap-2"><Save size={14}/>Save</button>
-        </div>}>
-        <div className="space-y-4">
-          <div><label className="form-label">Certification Name *</label><input value={certificationForm.name} onChange={e => setCertificationForm(p => ({...p, name: e.target.value}))} className="form-input" placeholder="e.g. AWS Solutions Architect"/></div>
-          <div><label className="form-label">Issuing Organization *</label><input value={certificationForm.issuer} onChange={e => setCertificationForm(p => ({...p, issuer: e.target.value}))} className="form-input" placeholder="e.g. Amazon Web Services"/></div>
-          <div className="grid grid-cols-2 gap-4">
-            <div><label className="form-label">Year *</label><input value={certificationForm.year} onChange={e => setCertificationForm(p => ({...p, year: e.target.value}))} className="form-input" placeholder="2024"/></div>
-            <div><label className="form-label">Credential URL</label><input value={certificationForm.url} onChange={e => setCertificationForm(p => ({...p, url: e.target.value}))} className="form-input" placeholder="https://..."/></div>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Resume Preview Modal */}
-      <Modal open={resumePreview} onClose={() => setResumePreview(false)} title="Resume Preview" size="xl"
-        footer={<div className="flex justify-end gap-3">
-          <button onClick={() => setResumePreview(false)} className="btn-secondary">Close</button>
-          <button onClick={() => showToast('Resume downloaded!')} className="btn-primary flex items-center gap-2"><Download size={14}/>Download</button>
-        </div>}>
-        {selectedResume && (
-          <div className="bg-white border rounded-xl overflow-hidden">
-            <div className="bg-gradient-to-r from-brand-600 to-brand-700 p-6 text-white">
-              <div className="flex items-center gap-4">
-                <Avatar name={profileData.name} size="lg"/>
-                <div>
-                  <h2 className="text-xl font-bold">{profileData.name}</h2>
-                  <p className="text-brand-100">{profileData.headline}</p>
-                  <div className="flex gap-4 mt-2 text-sm text-brand-100">
-                    <span>{profileData.email}</span>
-                    <span>{profileData.phone}</span>
-                  </div>
-                </div>
-              </div>
+      {certificationModal && (
+        <ModalWrap title="Add Certification" onClose={() => setCertificationModal(false)}>
+          <div style={{ display: "grid", gap: 16 }}>
+            <div>
+              <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4 }}>Certification Name *</label>
+              <input placeholder="e.g. AWS Solutions Architect" style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }} />
             </div>
-            <div className="p-6 space-y-6">
-              <div>
-                <h3 className="font-bold text-gray-900 border-b pb-2 mb-3">Professional Summary</h3>
-                <p className="text-sm text-gray-600">{profileData.summary}</p>
-              </div>
-              <div>
-                <h3 className="font-bold text-gray-900 border-b pb-2 mb-3">Experience</h3>
-                {workHistory.map(w => (
-                  <div key={w.id} className="mb-4">
-                    <div className="flex justify-between">
-                      <h4 className="font-semibold text-gray-900">{w.title}</h4>
-                      <span className="text-sm text-gray-500">{w.from} - {w.current ? 'Present' : w.to}</span>
-                    </div>
-                    <p className="text-sm text-brand-600">{w.company}</p>
-                    <p className="text-sm text-gray-600 mt-1">{w.description}</p>
-                  </div>
-                ))}
-              </div>
-              <div>
-                <h3 className="font-bold text-gray-900 border-b pb-2 mb-3">Skills</h3>
-                <div className="flex flex-wrap gap-2">{skills.map(s => <span key={s} className="text-sm bg-gray-100 px-3 py-1 rounded-full">{s}</span>)}</div>
-              </div>
-              <div>
-                <h3 className="font-bold text-gray-900 border-b pb-2 mb-3">Education</h3>
-                {education.map(e => (
-                  <div key={e.id}>
-                    <h4 className="font-semibold text-gray-900">{e.degree}{e.field && ` in ${e.field}`}</h4>
-                    <p className="text-sm text-brand-600">{e.institution}</p>
-                  </div>
-                ))}
-              </div>
+            <div>
+              <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4 }}>Issuing Organization *</label>
+              <input placeholder="e.g. Amazon Web Services" style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }} />
+            </div>
+            <div>
+              <label style={{ display: "block", fontSize: 12, fontWeight: 700, color: N.textMid, marginBottom: 4 }}>Year</label>
+              <input placeholder="2024" style={{ width: "100%", padding: "8px 10px", border: "1px solid #ccc", borderRadius: 3, fontSize: 13 }} />
+            </div>
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+              <Button variant="secondary" onClick={() => setCertificationModal(false)}>Cancel</Button>
+              <Button variant="primary" onClick={() => { showToastMsg("Certification added!"); setCertificationModal(false); }}>Save</Button>
             </div>
           </div>
-        )}
-      </Modal>
-
-      {/* Template Selection Modal */}
-      <Modal open={resumeModal} onClose={() => setResumeModal(false)} title="Create New Resume" size="lg"
-        footer={<div className="flex justify-end gap-3">
-          <button onClick={() => setResumeModal(false)} className="btn-secondary">Cancel</button>
-          <button onClick={() => { setResumeModal(false); showToast('Opening resume builder...'); }} className="btn-primary flex items-center gap-2"><Edit2 size={14}/>Start Building</button>
-        </div>}>
-        <div className="space-y-4">
-          <p className="text-sm text-gray-500">Select a template to create your professional resume</p>
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-            {templates.map(t => (
-              <button
-                key={t.id}
-                onClick={() => setSelectedResume(t)}
-                className={`rounded-xl overflow-hidden border-2 transition-all ${selectedResume?.id === t.id ? 'border-brand-500 ring-2 ring-brand-200' : 'border-gray-200 hover:border-brand-300'}`}
-              >
-                <div className={`bg-gradient-to-br ${t.color} h-24 flex items-center justify-center text-3xl text-white`}>{t.icon}</div>
-                <div className="bg-white py-2 text-sm font-medium text-gray-700 text-center">{t.name}</div>
-              </button>
-            ))}
-          </div>
-        </div>
-      </Modal>
-
-      {/* Profile Photo Modal */}
-      <Modal open={avatarModal} onClose={() => { setAvatarModal(false); setAvatarPreview(null); setAvatarFile(null); }} title="Update Profile Photo" size="md"
-        footer={<div className="flex justify-end gap-3">
-          <button onClick={() => { setAvatarModal(false); setAvatarPreview(null); setAvatarFile(null); }} className="btn-secondary">Cancel</button>
-          {profileImage && (
-            <button onClick={handleRemoveAvatar} className="btn-danger flex items-center gap-2">
-              <Trash2 size={14}/>Remove
-            </button>
-          )}
-          {avatarPreview && (
-            <button onClick={handleAvatarUpload} className="btn-primary flex items-center gap-2">
-              <CheckCircle size={14}/>Save Photo
-            </button>
-          )}
-        </div>}>
-        <div className="space-y-4">
-          <input
-            type="file"
-            ref={avatarInputRef}
-            accept="image/*"
-            onChange={handleAvatarFileChange}
-            className="hidden"
-          />
-          
-          <div className="text-center">
-            {avatarPreview ? (
-              <div className="relative inline-block">
-                <img 
-                  src={avatarPreview} 
-                  alt="Preview" 
-                  className="w-40 h-40 rounded-full object-cover border-4 border-brand-200 shadow-lg mx-auto"
-                />
-                <button 
-                  onClick={() => avatarInputRef.current?.click()}
-                  className="absolute bottom-0 right-0 w-10 h-10 bg-brand-600 rounded-full flex items-center justify-center text-white shadow-lg hover:bg-brand-700 transition-colors"
-                >
-                  <RotateCcw size={16}/>
-                </button>
-              </div>
-            ) : profileImage ? (
-              <div className="relative inline-block">
-                <img 
-                  src={profileImage} 
-                  alt="Current" 
-                  className="w-40 h-40 rounded-full object-cover border-4 border-brand-200 shadow-lg mx-auto"
-                />
-                <div className="mt-4 text-sm text-gray-500">Current Photo</div>
-              </div>
-            ) : (
-              <div className="w-40 h-40 rounded-full bg-gray-100 border-4 border-dashed border-gray-300 flex items-center justify-center mx-auto">
-                <User size={48} className="text-gray-400"/>
-              </div>
-            )}
-          </div>
-
-          {!avatarPreview && (
-            <div
-              onDragOver={handleAvatarDragOver}
-              onDragLeave={handleAvatarDragLeave}
-              onDrop={handleAvatarDrop}
-              onClick={() => avatarInputRef.current?.click()}
-              className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-all ${isDragging ? 'border-brand-500 bg-brand-50' : 'border-gray-300 hover:border-brand-400 hover:bg-gray-50'}`}
-            >
-              <div className="w-12 h-12 bg-brand-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                <Image size={24} className="text-brand-600"/>
-              </div>
-              <p className="font-medium text-gray-900 mb-1">Drop your photo here</p>
-              <p className="text-sm text-gray-500 mb-3">or click to browse</p>
-              <button onClick={(e) => { e.stopPropagation(); avatarInputRef.current?.click(); }} className="btn-primary btn-sm">
-                Choose File
-              </button>
-            </div>
-          )}
-
-          {avatarFile && (
-            <div className="bg-gray-50 rounded-xl p-3">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-gray-600 truncate max-w-[200px]">{avatarFile.name}</span>
-                <span className="text-gray-400">{(avatarFile.size / 1024 / 1024).toFixed(2)} MB</span>
-              </div>
-            </div>
-          )}
-
-          {avatarPreview && avatarUploadProgress > 0 && avatarUploadProgress < 100 && (
-            <div className="mt-4">
-              <div className="flex items-center justify-between text-sm mb-2">
-                <span className="text-gray-600">Uploading...</span>
-                <span className="font-medium text-brand-600">{avatarUploadProgress}%</span>
-              </div>
-              <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
-                <div className="h-full bg-brand-600 rounded-full transition-all" style={{ width: `${avatarUploadProgress}%` }}/>
-              </div>
-            </div>
-          )}
-
-          <div className="bg-blue-50 border border-blue-200 rounded-xl p-3">
-            <div className="flex items-start gap-2">
-              <AlertCircle size={16} className="text-blue-600 flex-shrink-0 mt-0.5"/>
-              <div className="text-sm text-blue-700">
-                <p className="font-medium">Photo Requirements</p>
-                <p className="mt-1">• Supported formats: JPG, PNG, WebP</p>
-                <p>• Maximum file size: 5MB</p>
-                <p>• Recommended: Square image for best results</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-center gap-6 text-sm text-gray-500">
-            <div className="flex items-center gap-1">
-              <CheckCircle size={14} className="text-emerald-500"/>
-              <span>HD Quality</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <CheckCircle size={14} className="text-emerald-500"/>
-              <span>Auto Crop</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <CheckCircle size={14} className="text-emerald-500"/>
-              <span>Secure</span>
-            </div>
-          </div>
-        </div>
-      </Modal>
+        </ModalWrap>
+      )}
     </div>
   );
 }
